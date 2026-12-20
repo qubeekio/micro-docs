@@ -1,0 +1,12 @@
+/qdocs
+/bin/
+/.cache/
+/.env*
+*.pem
+*.key
+*.test
+*.out
+*.prof
+*.dump
+*.db*
+.DS_Store

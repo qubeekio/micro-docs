@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: ['1.x']
+    tags: ['v*']
+  pull_request:
+    branches: ['1.x']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref_type == 'tag' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: golang:1.27.5-trixie
+    env:
+      GOFLAGS: -mod=readonly -buildvcs=false
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: microdocs_test
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+        options: >-
+          --health-cmd "pg_isready -U postgres -d microdocs_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: make guard
+      - name: Install libvips headers
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libvips-dev pkg-config
+      - run: make mod
+      - run: make check
+      - run: make audit
+      - name: PostgreSQL integration
+        env:
+          MICRODOCS_TEST_DSN: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}@postgres:5432/microdocs_test?sslmode=disable
+        run: make integration
+      - run: make build
