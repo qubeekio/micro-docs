@@ -2,7 +2,7 @@
 
 ![Micro Docs](.github/assets/micro-docs.jpg)
 
-[![CI](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml/badge.svg?branch=1.x)](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml)
+[![v1.0.0](.github/assets/release.svg?v1.0.0)](https://github.com/qubeekio/micro-docs/releases/tag/v1.0.0) [![CI](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml/badge.svg?branch=1.x)](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml)
 
 **Micro Docs adds versioned product documentation to [Micro](https://github.com/qubeekio/micro).** Authors can revise several linked pages together. Readers see the previous revisions until an administrator publishes the whole set. Your site renders the pages and navigation. Agents can search the same content through MCP (Model Context Protocol).
 

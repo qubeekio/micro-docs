@@ -2,7 +2,7 @@
 
 ![Micro Docs](.github/assets/micro-docs.jpg)
 
-[![CI](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml/badge.svg?branch=1.x)](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml)
+[![v1.0.0](.github/assets/release.svg?v1.0.0)](https://github.com/qubeekio/micro-docs/releases/tag/v1.0.0) [![CI](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml/badge.svg?branch=1.x)](https://github.com/qubeekio/micro-docs/actions/workflows/ci.yml)
 
 **Micro Docs добавляет в [Micro](https://github.com/qubeekio/micro) документацию продуктов с поддержкой версий.** Авторы могут подготовить несколько связанных страниц. Пока администратор не опубликует их вместе, читатели видят предыдущие редакции. Страницы и навигацию отображает ваш сайт. Агенты могут искать материалы через MCP (Model Context Protocol).
 
