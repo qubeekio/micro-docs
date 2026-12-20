@@ -12,12 +12,12 @@ The Go library runs inside your Micro application. It shares the host's runtime,
 
 ## Quick start
 
-You need access to this private repository, Go 1.27+, a C compiler, pkg-config, libvips development headers, OpenSSL and curl. Use a clean shell without other `APP_*` settings. The [example site](examples/site/main.go) starts Micro with the Docs extension and a local SQLite database.
+You need Go 1.27+, a C compiler, pkg-config, libvips development headers, OpenSSL and curl. Use a clean shell without other `APP_*` settings. The [example site](examples/site/main.go) starts Micro with the Docs extension and a local SQLite database.
 
 Micro needs an existing schema directory even if the site has no collections of its own. Create an empty one outside the checkout and disable the management listener for this example:
 
 ```sh
-git clone --branch 1.x git@github.com:qubeekio/micro-docs.git
+git clone --branch 1.x https://github.com/qubeekio/micro-docs.git
 cd micro-docs
 demo=$(mktemp -d)
 export APP_SCHEMA_DIR="${demo:?}/collections" APP_DATA_DIR="$demo/data"
@@ -97,10 +97,9 @@ Use a signing secret distinct from both host tokens. Set an absolute HTTPS URL w
 
 ## Go library
 
-For another Go module, configure Git access to the private repository and include `github.com/qubeekio/micro-docs` in `GOPRIVATE`. To pin the v1.0.0 tag:
+To install v1.0.0 in another Go module:
 
 ```sh
-export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/qubeekio/micro-docs"
 go get github.com/qubeekio/micro-docs@v1.0.0
 ```
 

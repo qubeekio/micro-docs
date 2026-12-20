@@ -12,12 +12,12 @@
 
 ## Быстрый старт
 
-Понадобятся доступ к закрытому репозиторию, Go 1.27+, компилятор C, pkg-config, заголовочные файлы libvips, OpenSSL и curl. Откройте терминал без настроек `APP_*` от других проектов. [Пример сайта](examples/site/main.go) запускает Micro с расширением Docs и локальной базой SQLite.
+Понадобятся Go 1.27+, компилятор C, pkg-config, заголовочные файлы libvips, OpenSSL и curl. Откройте терминал без настроек `APP_*` от других проектов. [Пример сайта](examples/site/main.go) запускает Micro с расширением Docs и локальной базой SQLite.
 
 Micro нужен существующий каталог схем, даже если у сайта нет собственных коллекций. Создайте пустой каталог вне репозитория и отключите порт управления для этого примера:
 
 ```sh
-git clone --branch 1.x git@github.com:qubeekio/micro-docs.git
+git clone --branch 1.x https://github.com/qubeekio/micro-docs.git
 cd micro-docs
 demo=$(mktemp -d)
 export APP_SCHEMA_DIR="${demo:?}/collections" APP_DATA_DIR="$demo/data"
@@ -97,10 +97,9 @@ go run ./examples/site
 
 ## Библиотека Go
 
-Чтобы подключить пакет в другом Go-модуле, настройте доступ Git к закрытому репозиторию и добавьте `github.com/qubeekio/micro-docs` в `GOPRIVATE`. Для установки по тегу v1.0.0:
+Чтобы установить v1.0.0 в другом Go-модуле:
 
 ```sh
-export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/qubeekio/micro-docs"
 go get github.com/qubeekio/micro-docs@v1.0.0
 ```
 
