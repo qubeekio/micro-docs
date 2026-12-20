@@ -1,27 +1,20 @@
-package app
+package microdocs
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 
-	"github.com/qubeekio/micro-docs"
-	"github.com/qubeekio/micro-docs/internal/transport"
+	"github.com/qubeekio/micro/core"
 	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
+	goldext "github.com/yuin/goldmark/extension"
 )
 
-var generation = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
-
-func handler(repo microdocs.Repository, editor http.Handler, preview previewClient) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /up", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.Handle("/mcp", transport.MCP(repo, false))
-	mux.Handle("/editor/mcp", editor)
-	if catalog, ok := repo.(microdocs.Catalog); ok {
-		mux.HandleFunc("GET /api/v1/docs/catalog", func(w http.ResponseWriter, r *http.Request) {
+func registerHTTP(repo Repository, routes core.Routes) {
+	public := func(pattern string, h http.HandlerFunc) { routes.Public(pattern, docsHeaders(h)) }
+	if catalog, ok := repo.(Catalog); ok {
+		public("GET /api/v1/docs/catalog", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
 			product, locale := q.Get("product"), q.Get("locale")
 			if (locale != "ru" && locale != "en") || len(product) > 100 {
@@ -39,13 +32,13 @@ func handler(repo microdocs.Repository, editor http.Handler, preview previewClie
 				return
 			}
 			if versions == nil {
-				versions = []microdocs.Version{}
+				versions = []Version{}
 			}
 			if releases == nil {
-				releases = []microdocs.Release{}
+				releases = []Release{}
 			}
-			guides := []microdocs.GuideConfig{}
-			if store, ok := repo.(microdocs.GuideStore); ok {
+			guides := []GuideConfig{}
+			if store, ok := repo.(GuideStore); ok {
 				rows, err := store.Guides(r.Context(), product, locale)
 				if err != nil {
 					failure(w, err)
@@ -56,10 +49,10 @@ func handler(repo microdocs.Repository, editor http.Handler, preview previewClie
 			respond(w, map[string]any{"versions": versions, "releases": releases, "guides": guides})
 		})
 	}
-	mux.HandleFunc("GET /api/v1/docs", func(w http.ResponseWriter, r *http.Request) {
+	public("GET /api/v1/docs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		f := microdocs.Filter{Locale: q.Get("locale"), Product: q.Get("product"), Slug: q.Get("slug"), Query: q.Get("q"), Version: q.Get("version")}
-		if f.Version != "" && (f.Product == "" || !generation.MatchString(f.Version)) {
+		f := Filter{Locale: q.Get("locale"), Product: q.Get("product"), Slug: q.Get("slug"), Query: q.Get("q"), Version: q.Get("version")}
+		if f.Version != "" && (f.Product == "" || !generationName.MatchString(f.Version)) {
 			w.WriteHeader(400)
 			return
 		}
@@ -82,26 +75,28 @@ func handler(repo microdocs.Repository, editor http.Handler, preview previewClie
 		}
 		respond(w, map[string]any{"documents": pages})
 	})
-	mux.HandleFunc("GET /api/v1/preview/content", preview.read)
+}
+
+func docsHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Add("Vary", "Accept")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-		mux.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
 }
 
 type page struct {
-	microdocs.Document
+	Document
 	Markdown string `json:"markdown,omitempty"`
 	HTML     string `json:"html"`
 }
 
 // Keep raw HTML and unsafe URI rendering disabled, including in previews.
-var markdown = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough))
+var markdown = goldmark.New(goldmark.WithExtensions(goldext.Table, goldext.Strikethrough))
 
-func render(r *http.Request, d microdocs.Document, full bool) (page, error) {
+func render(r *http.Request, d Document, full bool) (page, error) {
 	p := page{Document: d}
 	// Nitro renders MDC from the same revision as the legacy HTML response.
 	if full && r.Header.Get("Accept") == "application/vnd.qubeek.docs+json" {
@@ -120,9 +115,9 @@ func render(r *http.Request, d microdocs.Document, full bool) (page, error) {
 
 func failure(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, microdocs.ErrNotFound):
+	case errors.Is(err, ErrNotFound):
 		w.WriteHeader(404)
-	case errors.Is(err, microdocs.ErrInvalid):
+	case errors.Is(err, ErrInvalid):
 		w.WriteHeader(400)
 	default:
 		w.WriteHeader(503)

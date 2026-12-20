@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -30,44 +28,31 @@ type Store struct {
 
 var _ Repository = (*Store)(nil)
 
-// Open opens a dedicated PostgreSQL database without exposing Micro HTTP routes.
-func Open(ctx context.Context, dsn string) (*Store, error) {
-	return open(ctx, "postgres", dsn)
+// Extension contributes documentation to the host's runtime and listeners.
+// Host editors can edit all products. Only host administrators can publish.
+func Extension() core.Option { return extension(mount) }
+
+// ExtensionForProducts limits editor and administrator access to explicit product lists.
+// An empty list grants no access. Published pages remain public.
+func ExtensionForProducts(editorProducts, adminProducts []string) core.Option {
+	return extension(mountForProducts(editorProducts, adminProducts))
 }
 
-func open(ctx context.Context, driver, dsn string) (*Store, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(dsn) == "" {
-		return nil, fmt.Errorf("microdocs: missing DSN")
-	}
-	// Micro loads manifests from a directory only during initialization.
-	dir, err := os.MkdirTemp("", "microdocs-")
+func extension(register func(*core.Runtime, core.Routes) error) core.Option {
+	schema, err := core.ValidateModule(manifests)
 	if err != nil {
-		return nil, fmt.Errorf("microdocs: prepare schema: %w", err)
+		return core.WithModule(core.Module{})
 	}
-	defer os.RemoveAll(dir)
-	if err := installSchema(dir); err != nil {
-		return nil, err
-	}
-	s := new(Store)
-	rt, err := core.OpenWith(&core.Config{SchemaDir: dir, DBDriver: driver, DBDSN: dsn}, core.WithPolicy(s.policy))
-	if err != nil {
-		return nil, fmt.Errorf("microdocs: open: %w", err)
-	}
-	s.runtime = rt
-	s.schema = rt.Schema()
-	if err := ctx.Err(); err != nil {
-		s.Close()
-		return nil, err
-	}
-	return s, nil
+	checks := &Store{schema: schema}
+	return core.WithModule(core.Module{Collections: manifests, Policy: checks.policy, Mount: register})
 }
 
-func installSchema(dir string) error {
-	for name, schema := range map[string]string{
-		documents: `name: documents
+// Bind returns a trusted document store for a runtime opened with Extension.
+// The caller owns the runtime and is responsible for closing it.
+func Bind(rt *core.Runtime) *Store { return &Store{runtime: rt, schema: rt.Schema()} }
+
+var manifests = map[string]string{
+	documents: `name: documents
 fields:
   route: {type: string, required: true, unique: true}
   product: {type: string, required: true}
@@ -80,44 +65,21 @@ fields:
   parent: {type: relation, collection: documents}
   related: {type: relation, collection: documents, multiple: true}
 `,
-		releases: `name: releases
+	releases: `name: releases
 fields:
   route: {type: string, required: true, unique: true, private: true}
   product: {type: string, required: true, private: true}
   language: {type: string, required: true, private: true}
   notes: {type: string, required: true, private: true}
 `,
-		publications: `name: publications
+	publications: `name: publications
 singleton: true
 fields:
   snapshot: {type: string, required: true, private: true}
   selected: {type: relation, collection: documents, multiple: true, private: true}
   selected_release: {type: relation, collection: releases, private: true}
 `,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(schema), 0600); err != nil {
-			return fmt.Errorf("microdocs: install schema: %w", err)
-		}
-	}
-	return nil
 }
-
-// RunPreview uses Micro's own signing, projection and expiry checks. Only the
-// loopback bridge can access its management listener; writes are disabled.
-func RunPreview(dsn, secret, url, admin, editor string) error {
-	dir, err := os.MkdirTemp("", "microdocs-preview-")
-	if err != nil {
-		return fmt.Errorf("microdocs: preview: %w", err)
-	}
-	defer os.RemoveAll(dir)
-	if err := installSchema(dir); err != nil {
-		return err
-	}
-	return core.Run(&core.Config{SchemaDir: dir, DataDir: dir, DBDriver: "postgres", DBDSN: dsn, PublicEnabled: true, ManageEnabled: true, PublicAddr: "127.0.0.1:18080", ManageAddr: "127.0.0.1:18081", PreviewSecret: secret, PreviewURL: url, Token: admin, EditorToken: editor}, core.Extension{BeforeWrite: func(context.Context, core.Mutation) error { return core.ErrForbidden }})
-}
-
-// Close releases the embedded runtime's connection pool.
-func (s *Store) Close() { _ = s.runtime.Close() }
 
 func storeError(op string, err error) error {
 	switch {

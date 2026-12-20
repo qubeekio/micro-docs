@@ -1,4 +1,4 @@
-package transport
+package microdocs
 
 import (
 	"context"
@@ -9,37 +9,28 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/qubeekio/micro-docs"
 )
 
-// MCP only serves published content. Legacy editor requests must fail closed.
-func MCP(repo microdocs.Repository, editor bool) http.Handler {
-	if editor {
-		return http.NotFoundHandler()
-	}
-	return server(repo, nil, nil)
-}
-
-type PreviewLink struct {
+type previewLink struct {
 	URL       string `json:"url"`
 	ExpiresAt string `json:"expires_at"`
 }
-type IssuePreview func(context.Context, microdocs.Ref) (PreviewLink, error)
+type issuePreview func(context.Context, Ref) (previewLink, error)
 
 type api struct {
 	server  *mcp.Server
 	user    *principal
-	repo    microdocs.Repository
-	catalog microdocs.Catalog
+	repo    Repository
+	catalog Catalog
 	drafts  bool
 }
 
-func server(repo microdocs.Repository, user *principal, issue IssuePreview) http.Handler {
+func server(repo Repository, user *principal, issue issuePreview) http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "microdocs", Version: "1.0.0"}, nil)
-	catalog, _ := repo.(microdocs.Catalog)
+	catalog, _ := repo.(Catalog)
 	a := api{s, user, repo, catalog, user.has(docsWrite) || user.has(docsPublish)}
 	a.registerReads()
-	if guides, ok := repo.(microdocs.GuideStore); ok {
+	if guides, ok := repo.(GuideStore); ok {
 		a.registerGuides(guides)
 	}
 	if catalog != nil {
@@ -64,7 +55,7 @@ func tool[I, O any](a api, scope, name, description string, readOnly bool, run f
 		out, err := run(ctx, in)
 		if err != nil {
 			// SDK tool errors are visible to clients, including unauthenticated readers.
-			for _, safe := range []error{microdocs.ErrNotFound, microdocs.ErrConflict, microdocs.ErrInvalid} {
+			for _, safe := range []error{ErrNotFound, ErrConflict, ErrInvalid} {
 				if errors.Is(err, safe) {
 					return nil, zero, fmt.Errorf("%s: %w", name, safe)
 				}
@@ -101,7 +92,7 @@ type products struct {
 	Products []string `json:"products"`
 }
 type pages struct {
-	Pages []microdocs.Document `json:"pages"`
+	Pages []Document `json:"pages"`
 }
 type links struct {
 	ParentID   string   `json:"parentId,omitempty"`
@@ -110,31 +101,31 @@ type links struct {
 	Backlinks  []string `json:"backlinks"`
 }
 
-func (a api) get(ctx context.Context, id, version string, drafts bool) (microdocs.Document, error) {
-	var d microdocs.Document
+func (a api) get(ctx context.Context, id, version string, drafts bool) (Document, error) {
+	var d Document
 	var err error
 	if strings.TrimSpace(id) == "" {
-		return d, microdocs.ErrInvalid
+		return d, ErrInvalid
 	}
 	if version != "" {
 		if a.catalog == nil {
-			return d, microdocs.ErrInvalid
+			return d, ErrInvalid
 		}
 		d, err = a.catalog.GetVersion(ctx, id, version)
 	} else {
 		d, err = a.repo.Get(ctx, id, drafts)
 	}
 	if err != nil {
-		return microdocs.Document{}, err
+		return Document{}, err
 	}
 	if d.ID != id || !a.user.allows(d.Product) {
-		return microdocs.Document{}, microdocs.ErrNotFound
+		return Document{}, ErrNotFound
 	}
 	return d, nil
 }
 
 // A filtered result can still reference pages outside its own product or version.
-func (a api) visibleLinks(ctx context.Context, d microdocs.Document, version string, known map[string]bool) microdocs.Document {
+func (a api) visibleLinks(ctx context.Context, d Document, version string, known map[string]bool) Document {
 	if a.user == nil && version == "" {
 		return d
 	}
@@ -155,15 +146,15 @@ func (a api) visibleLinks(ctx context.Context, d microdocs.Document, version str
 	return d
 }
 
-func (a api) list(ctx context.Context, f microdocs.Filter) ([]microdocs.Document, error) {
+func (a api) list(ctx context.Context, f Filter) ([]Document, error) {
 	if f.Product != "" && !a.user.allows(f.Product) {
-		return nil, microdocs.ErrNotFound
+		return nil, ErrNotFound
 	}
 	docs, err := a.repo.List(ctx, f, a.drafts && f.Version == "")
 	if err != nil {
 		return nil, err
 	}
-	out := make([]microdocs.Document, 0, len(docs))
+	out := make([]Document, 0, len(docs))
 	for _, d := range docs {
 		if a.user.allows(d.Product) && (f.Product == "" || f.Product == d.Product) {
 			out = append(out, d)
@@ -172,7 +163,7 @@ func (a api) list(ctx context.Context, f microdocs.Filter) ([]microdocs.Document
 	return out, nil
 }
 
-func (a api) pages(ctx context.Context, f microdocs.Filter) (pages, error) {
+func (a api) pages(ctx context.Context, f Filter) (pages, error) {
 	docs, err := a.list(ctx, f)
 	if err != nil || a.user == nil && f.Version == "" {
 		return pages{docs}, err
@@ -193,7 +184,7 @@ func (a api) registerReads() {
 		view = "current drafts (explicit versions always read published pages)"
 	}
 	tool(a, docsRead, "list_products", "List distinct products with "+view+" in the requested locale.", true, func(ctx context.Context, in productFilter) (products, error) {
-		docs, err := a.list(ctx, microdocs.Filter{Locale: in.Locale})
+		docs, err := a.list(ctx, Filter{Locale: in.Locale})
 		names := make([]string, len(docs))
 		for i, d := range docs {
 			names[i] = d.Product
@@ -202,20 +193,20 @@ func (a api) registerReads() {
 		return products{slices.Compact(names)}, err
 	})
 	tool(a, docsRead, "list_pages", "List "+view+" filtered by product, locale, slug or version.", true, func(ctx context.Context, in pageFilter) (pages, error) {
-		return a.pages(ctx, microdocs.Filter{Locale: in.Locale, Product: in.Product, Slug: in.Slug, Version: in.Version})
+		return a.pages(ctx, Filter{Locale: in.Locale, Product: in.Product, Slug: in.Slug, Version: in.Version})
 	})
-	tool(a, docsRead, "read_page", "Read a document by ID from "+view+".", true, func(ctx context.Context, in versionedPage) (microdocs.Document, error) {
+	tool(a, docsRead, "read_page", "Read a document by ID from "+view+".", true, func(ctx context.Context, in versionedPage) (Document, error) {
 		d, err := a.get(ctx, in.ID, in.Version, a.drafts)
 		return a.visibleLinks(ctx, d, in.Version, nil), err
 	})
 	tool(a, docsRead, "search_pages", "Search "+view+" by text, optionally restricting product, locale and version.", true, func(ctx context.Context, in searchFilter) (pages, error) {
 		if strings.TrimSpace(in.Query) == "" {
-			return pages{}, microdocs.ErrInvalid
+			return pages{}, ErrInvalid
 		}
-		return a.pages(ctx, microdocs.Filter{Locale: in.Locale, Product: in.Product, Query: in.Query, Version: in.Version})
+		return a.pages(ctx, Filter{Locale: in.Locale, Product: in.Product, Query: in.Query, Version: in.Version})
 	})
 	tool(a, docsRead, "page_links", "Find parent, children, related pages and backlinks within "+view+".", true, func(ctx context.Context, in versionedPage) (links, error) {
-		filter := microdocs.Filter{Version: in.Version}
+		filter := Filter{Version: in.Version}
 		if in.Version != "" {
 			d, err := a.get(ctx, in.ID, in.Version, false)
 			if err != nil {
@@ -227,9 +218,9 @@ func (a api) registerReads() {
 		if err != nil {
 			return links{}, err
 		}
-		i := slices.IndexFunc(docs, func(d microdocs.Document) bool { return d.ID == in.ID })
+		i := slices.IndexFunc(docs, func(d Document) bool { return d.ID == in.ID })
 		if i < 0 {
-			return links{}, microdocs.ErrNotFound
+			return links{}, ErrNotFound
 		}
 		page := docs[i]
 		out := links{Children: []string{}, RelatedIDs: []string{}, Backlinks: []string{}}

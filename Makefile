@@ -34,7 +34,7 @@ integration:
 	.github/scripts/integration.sh
 
 build:
-	go build -mod=readonly -trimpath -o qdocs ./cmd/qdocs
+	go build -mod=readonly -trimpath ./...
 
 ci:
 	$(MAKE) guard

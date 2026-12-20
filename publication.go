@@ -233,6 +233,9 @@ func (s *Store) commit(ctx context.Context, r core.Record, snap snapshot) error 
 }
 
 func (s *Store) policy(ctx context.Context, v *core.WriteView, c core.Change) error {
+	if c.After.Head == nil || (c.Action != "create" && c.Action != "patch") {
+		return ErrInvalid
+	}
 	if c.Collection != publications {
 		if before, after := c.Before.Head, c.After.Head; before != nil && after != nil {
 			if before.Data["product"] != after.Data["product"] || before.Data["language"] != after.Data["language"] ||

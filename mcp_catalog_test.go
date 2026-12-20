@@ -1,12 +1,10 @@
-package transport
+package microdocs
 
 import (
 	"context"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/qubeekio/micro-docs"
 )
 
 type catalogFixture struct {
@@ -14,16 +12,16 @@ type catalogFixture struct {
 	writes []string
 }
 
-func (f *catalogFixture) Versions(context.Context, string) ([]microdocs.Version, error) {
-	return []microdocs.Version{{Product: "example", Version: "1.0"}, {Product: "private", Version: "1.0"}}, nil
+func (f *catalogFixture) Versions(context.Context, string) ([]Version, error) {
+	return []Version{{Product: "example", Version: "1.0"}, {Product: "private", Version: "1.0"}}, nil
 }
-func (f *catalogFixture) CreateVersion(_ context.Context, p, v string) (microdocs.Version, error) {
+func (f *catalogFixture) CreateVersion(_ context.Context, p, v string) (Version, error) {
 	f.writes = append(f.writes, "version")
-	return microdocs.Version{Product: p, Version: v, Current: true}, nil
+	return Version{Product: p, Version: v, Current: true}, nil
 }
-func (f *catalogFixture) GetVersion(_ context.Context, id, version string) (microdocs.Document, error) {
+func (f *catalogFixture) GetVersion(_ context.Context, id, version string) (Document, error) {
 	if version != "1.0" {
-		return microdocs.Document{}, microdocs.ErrNotFound
+		return Document{}, ErrNotFound
 	}
 	d := published()
 	d.Markdown = "archived"
@@ -33,51 +31,51 @@ func (f *catalogFixture) GetVersion(_ context.Context, id, version string) (micr
 	}
 	return d, nil
 }
-func (f *catalogFixture) List(ctx context.Context, filter microdocs.Filter, drafts bool) ([]microdocs.Document, error) {
+func (f *catalogFixture) List(ctx context.Context, filter Filter, drafts bool) ([]Document, error) {
 	if filter.Version == "" {
 		return f.fixture.List(ctx, filter, drafts)
 	}
 	if filter.Product != "example" || drafts || filter.Version != "1.0" {
-		return nil, microdocs.ErrInvalid
+		return nil, ErrInvalid
 	}
 	d, _ := f.GetVersion(ctx, "a", filter.Version)
-	return []microdocs.Document{d, {ID: "c", Product: "example", ParentID: "a"}}, nil
+	return []Document{d, {ID: "c", Product: "example", ParentID: "a"}}, nil
 }
-func (f *catalogFixture) Releases(_ context.Context, _, _ string, drafts bool) ([]microdocs.Release, error) {
+func (f *catalogFixture) Releases(_ context.Context, _, _ string, drafts bool) ([]Release, error) {
 	title := "published notes"
 	if drafts {
 		title = "draft notes"
 	}
-	return []microdocs.Release{
-		{ID: "1", Product: "example", Locale: "en", Revision: 2, Title: title, Version: "1.10.0", Migration: "upgrade", Changes: []microdocs.Change{{Kind: "breaking", Text: "renamed"}, {Kind: "added", Text: "new"}}},
-		{ID: "2", Product: "private", Locale: "en", Revision: 2, Version: "1.10.0", Changes: []microdocs.Change{}},
-		{ID: "3", Product: "example", Locale: "en", Revision: 1, Version: "1.9.0", Changes: []microdocs.Change{{Kind: "fixed", Text: "bug"}}},
+	return []Release{
+		{ID: "1", Product: "example", Locale: "en", Revision: 2, Title: title, Version: "1.10.0", Migration: "upgrade", Changes: []Change{{Kind: "breaking", Text: "renamed"}, {Kind: "added", Text: "new"}}},
+		{ID: "2", Product: "private", Locale: "en", Revision: 2, Version: "1.10.0", Changes: []Change{}},
+		{ID: "3", Product: "example", Locale: "en", Revision: 1, Version: "1.9.0", Changes: []Change{{Kind: "fixed", Text: "bug"}}},
 	}, nil
 }
-func (f *catalogFixture) SaveRelease(_ context.Context, r microdocs.Release) (microdocs.Release, error) {
+func (f *catalogFixture) SaveRelease(_ context.Context, r Release) (Release, error) {
 	f.writes = append(f.writes, "release")
 	return r, nil
 }
-func (f *catalogFixture) PublishRelease(context.Context, string, microdocs.Ref) error {
+func (f *catalogFixture) PublishRelease(context.Context, string, Ref) error {
 	f.writes = append(f.writes, "publish")
 	return nil
 }
-func (f *catalogFixture) Retire(context.Context, string, []microdocs.Ref) error {
+func (f *catalogFixture) Retire(context.Context, string, []Ref) error {
 	f.writes = append(f.writes, "retire")
 	return nil
 }
 
 type componentFixture struct{ catalogFixture }
 
-func (f *componentFixture) Releases(context.Context, string, string, bool) ([]microdocs.Release, error) {
-	r := microdocs.Release{Product: "frame", Component: "ui", Locale: "ru", Version: "0.5.2", Changes: []microdocs.Change{}}
+func (f *componentFixture) Releases(context.Context, string, string, bool) ([]Release, error) {
+	r := Release{Product: "frame", Component: "ui", Locale: "ru", Version: "0.5.2", Changes: []Change{}}
 	php := r
 	php.Component = "php"
-	return []microdocs.Release{r, php}, nil
+	return []Release{r, php}, nil
 }
 
 func TestComponentFilter(t *testing.T) {
-	cs := connect(t, MCP(&componentFixture{}, false))
+	cs := connect(t, server(&componentFixture{}, nil, nil))
 	for _, name := range []string{"get_changelog", "get_changes_between"} {
 		args := `{"product":"frame","locale":"ru","component":"php","version":"0.5.2"}`
 		if name == "get_changes_between" {
@@ -94,11 +92,11 @@ func TestToolScopes(t *testing.T) {
 	f := &catalogFixture{}
 	f.current = published()
 	f.current.Markdown = "draft"
-	issue := func(context.Context, microdocs.Ref) (PreviewLink, error) { return PreviewLink{}, nil }
+	issue := func(context.Context, Ref) (previewLink, error) { return previewLink{}, nil }
 	restricted := map[string]string{"create_page": docsWrite, "update_page": docsWrite, "move_page": docsWrite, "rollback_page": docsWrite, "page_history": docsWrite, "validate_pages": docsWrite, "content_preview": docsWrite, "publish_pages": docsPublish, "retire_pages": docsPublish, "save_release": releasesWrite, "publish_release": releasesPublish, "create_version": versionsManage}
 	for _, scope := range []string{"public", docsRead, docsWrite, docsPublish, releasesWrite, releasesPublish, versionsManage} {
 		t.Run(scope, func(t *testing.T) {
-			h := MCP(f, false)
+			h := server(f, nil, nil)
 			if scope != "public" {
 				scopes := `["docs:read"]`
 				if scope != docsRead {

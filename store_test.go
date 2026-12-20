@@ -1,12 +1,34 @@
 package microdocs
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qubeekio/micro/core"
 )
+
+func open(ctx context.Context, driver, dsn string) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "microdocs-test-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	rt, err := core.OpenWith(&core.Config{SchemaDir: dir, DBDriver: driver, DBDSN: dsn}, Extension())
+	if err != nil {
+		return nil, err
+	}
+	return Bind(rt), nil
+}
+
+func (s *Store) Close() { _ = s.runtime.Close() }
 
 func sqlite(t *testing.T) func() *Store {
 	path := filepath.Join(t.TempDir(), "docs.db")

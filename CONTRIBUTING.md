@@ -14,18 +14,28 @@ make audit
 make build
 ```
 
-`make check` verifies formatting, runs vet and tests with and without the race detector. The default tests use temporary storage and local HTTP servers. `make audit` runs govulncheck. For PostgreSQL coverage, use a fresh, isolated database with a name ending in `_test`. `make integration` fails if the test skips. Never point it at a shared database.
+`make guard` checks the module path and rejects local replacements. `make mod` checks dependency metadata. `make check` verifies formatting, runs vet and tests with and without the race detector. The default tests use temporary storage and local HTTP servers. `make audit` runs govulncheck. `make build` compiles the packages and examples.
+
+## Database checks
+
+`make integration` requires a passing test for each of SQLite, PostgreSQL, MySQL and MariaDB. SQLite uses a temporary file. For each server database, provision a fresh, isolated database ending in `_test`. Inject the following variables through your test environment. Never use a shared database.
+
+| Variable | Format |
+| --- | --- |
+| `MICRODOCS_TEST_POSTGRES_DSN` | PostgreSQL URL with the database name in the path |
+| `MICRODOCS_TEST_MYSQL_DSN` | Go MySQL driver DSN for the MySQL test database |
+| `MICRODOCS_TEST_MARIADB_DSN` | Go MySQL driver DSN for the MariaDB test database |
 
 ```sh
-createdb -h 127.0.0.1 -p 5432 microdocs_test && \
-  MICRODOCS_TEST_DSN='postgres://127.0.0.1:5432/microdocs_test?sslmode=disable' \
-  make integration
+make integration
 ```
+
+Run `make ci` for the full sequence, including integration. If you only need a local smoke test, `go run ./examples/embedded` publishes a page in temporary SQLite without opening HTTP ports.
 
 ## Review checklist
 
 - Add a regression test for a fix. For publication changes, cover stale revisions and confirm what an anonymous reader sees before and after the operation.
-- For access changes, check public MCP, a token with insufficient scopes and a token for another product. Use synthetic data and throwaway credentials.
+- For access changes, check anonymous readers, the host editor and the host admin. Test disallowed products and empty lists with `ExtensionForProducts`. Confirm that generic CMS tools cannot access module collections. Use synthetic data and throwaway credentials.
 - Preserve the `1.x` Go API, MCP tool arguments, HTTP responses and stored data. Discuss incompatible changes first. Include migration and rollback steps for storage changes.
 - Keep the [English](README.md) and [Russian](README.ru.md) examples in sync. Run affected examples against a clean database before submitting.
 

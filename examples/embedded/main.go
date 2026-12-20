@@ -1,34 +1,34 @@
-// Command embedded publishes a single Markdown page in a disposable database.
+// Command embedded publishes a single Markdown page in a disposable SQLite database.
 package main
 
 import (
 	"context"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
-	"strings"
 
 	microdocs "github.com/qubeekio/micro-docs"
+	"github.com/qubeekio/micro/core"
 )
 
 func main() {
-	dsn := os.Getenv("MICRODOCS_EXAMPLE_DSN")
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || !strings.HasSuffix(u.Path, "_example") || u.Query().Has("dbname") || u.Query().Has("database") || u.Query().Has("service") {
-		log.Fatal("set MICRODOCS_EXAMPLE_DSN to an empty PostgreSQL database ending in _example")
-	}
-	if err := run(context.Background(), dsn); err != nil {
-		log.Fatal("example failed; check connectivity and use an empty database")
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, dsn string) error {
-	store, err := microdocs.Open(ctx, dsn)
+func run(ctx context.Context) error {
+	dir, err := os.MkdirTemp("", "microdocs-example-")
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer os.RemoveAll(dir)
+	rt, err := core.OpenWith(&core.Config{SchemaDir: dir, DataDir: dir}, microdocs.Extension())
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+	store := microdocs.Bind(rt)
 	page, err := store.Save(ctx, microdocs.Document{Product: "atlas", Locale: "en", Slug: "welcome", Title: "Welcome", Markdown: "## First steps\n\nOpen the map."})
 	if err != nil {
 		return err

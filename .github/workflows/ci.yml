@@ -22,6 +22,26 @@ jobs:
     env:
       GOFLAGS: -mod=readonly -buildvcs=false
     services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: microdocs_test
+          MYSQL_USER: microdocs
+          MYSQL_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+          MYSQL_ROOT_PASSWORD: root-${{ github.run_id }}-${{ github.run_attempt }}
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: microdocs_test
+          MARIADB_USER: microdocs
+          MARIADB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+          MARIADB_ROOT_PASSWORD: root-${{ github.run_id }}-${{ github.run_attempt }}
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:17-alpine
         env:
@@ -43,8 +63,10 @@ jobs:
       - run: make mod
       - run: make check
       - run: make audit
-      - name: PostgreSQL integration
+      - name: SQLite, PostgreSQL, MySQL and MariaDB integration
         env:
-          MICRODOCS_TEST_DSN: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}@postgres:5432/microdocs_test?sslmode=disable
+          MICRODOCS_TEST_POSTGRES_DSN: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}@postgres:5432/microdocs_test?sslmode=disable
+          MICRODOCS_TEST_MYSQL_DSN: microdocs:${{ github.run_id }}-${{ github.run_attempt }}@tcp(mysql:3306)/microdocs_test?charset=utf8mb4
+          MICRODOCS_TEST_MARIADB_DSN: microdocs:${{ github.run_id }}-${{ github.run_attempt }}@tcp(mariadb:3306)/microdocs_test?charset=utf8mb4
         run: make integration
       - run: make build

@@ -1,4 +1,4 @@
-package transport
+package microdocs
 
 import (
 	"context"
@@ -11,45 +11,44 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/qubeekio/micro-docs"
 )
 
 type fixture struct {
-	current      microdocs.Document
+	current      Document
 	publications int
 }
 
-func published() microdocs.Document {
-	return microdocs.Document{ID: "a", Product: "example", Locale: "en", Slug: "intro", Title: "Intro", Markdown: "public", Revision: 1, Release: "v1"}
+func published() Document {
+	return Document{ID: "a", Product: "example", Locale: "en", Slug: "intro", Title: "Intro", Markdown: "public", Revision: 1, Release: "v1"}
 }
 
-func (f *fixture) List(_ context.Context, filter microdocs.Filter, drafts bool) ([]microdocs.Document, error) {
+func (f *fixture) List(_ context.Context, filter Filter, drafts bool) ([]Document, error) {
 	a := published()
 	if drafts {
 		a = f.current
 	}
-	if filter.Query != "" && filter != (microdocs.Filter{Product: "example", Locale: "en", Query: "Intro"}) {
-		return nil, microdocs.ErrInvalid
+	if filter.Query != "" && filter != (Filter{Product: "example", Locale: "en", Query: "Intro"}) {
+		return nil, ErrInvalid
 	}
-	result := []microdocs.Document{a}
+	result := []Document{a}
 	if drafts {
-		result = append(result, microdocs.Document{ID: "b", Product: "private", RelatedIDs: []string{"a"}, Revision: 2})
+		result = append(result, Document{ID: "b", Product: "private", RelatedIDs: []string{"a"}, Revision: 2})
 	}
 	return result, nil
 }
 
-func (f *fixture) Get(_ context.Context, id string, drafts bool) (microdocs.Document, error) {
+func (f *fixture) Get(_ context.Context, id string, drafts bool) (Document, error) {
 	if drafts && id == "b" {
-		return microdocs.Document{ID: "b", Product: "private", RelatedIDs: []string{"a"}, Revision: 2}, nil
+		return Document{ID: "b", Product: "private", RelatedIDs: []string{"a"}, Revision: 2}, nil
 	}
 	if drafts && id == "c" {
-		return microdocs.Document{ID: "c", Product: "example", Locale: "en", Revision: 1}, nil
+		return Document{ID: "c", Product: "example", Locale: "en", Revision: 1}, nil
 	}
 	if id == "broken" {
-		return microdocs.Document{}, errors.New("internal storage detail")
+		return Document{}, errors.New("internal storage detail")
 	}
 	if id != "a" {
-		return microdocs.Document{}, microdocs.ErrNotFound
+		return Document{}, ErrNotFound
 	}
 	if drafts {
 		return f.current, nil
@@ -57,35 +56,35 @@ func (f *fixture) Get(_ context.Context, id string, drafts bool) (microdocs.Docu
 	return published(), nil
 }
 
-func (f *fixture) Save(_ context.Context, d microdocs.Document) (microdocs.Document, error) {
+func (f *fixture) Save(_ context.Context, d Document) (Document, error) {
 	if d.ID == "" && d.Revision == 0 {
 		d.ID = "new"
 		d.Revision = 1
 		return d, nil
 	}
 	if d.ID != "a" || d.Revision != f.current.Revision {
-		return microdocs.Document{}, microdocs.ErrConflict
+		return Document{}, ErrConflict
 	}
 	d.Revision++
 	f.current = d
 	return d, nil
 }
 
-func (f *fixture) History(_ context.Context, id string) ([]microdocs.Document, error) {
+func (f *fixture) History(_ context.Context, id string) ([]Document, error) {
 	if id != "a" {
-		return nil, microdocs.ErrNotFound
+		return nil, ErrNotFound
 	}
-	return []microdocs.Document{published(), f.current}, nil
+	return []Document{published(), f.current}, nil
 }
 
-func (f *fixture) Validate(_ context.Context, refs []microdocs.Ref) error {
-	if !slices.Equal(refs, []microdocs.Ref{{ID: "a", Revision: f.current.Revision}, {ID: "b", Revision: 2}}) {
-		return microdocs.ErrConflict
+func (f *fixture) Validate(_ context.Context, refs []Ref) error {
+	if !slices.Equal(refs, []Ref{{ID: "a", Revision: f.current.Revision}, {ID: "b", Revision: 2}}) {
+		return ErrConflict
 	}
 	return nil
 }
 
-func (f *fixture) Publish(ctx context.Context, refs []microdocs.Ref) error {
+func (f *fixture) Publish(ctx context.Context, refs []Ref) error {
 	if err := f.Validate(ctx, refs); err != nil {
 		return err
 	}
@@ -103,7 +102,7 @@ func session(t *testing.T, editor bool, expectedPublications int) *mcp.ClientSes
 			t.Errorf("got %d successful publications, want %d", f.publications, expectedPublications)
 		}
 	})
-	h := MCP(f, false)
+	h := server(f, nil, nil)
 	if editor {
 		h = authenticated(t, f, nil, `["example","private"]`, `["docs:read","docs:write","docs:publish"]`)
 	}

@@ -3,8 +3,9 @@ module github.com/qubeekio/micro-docs
 go 1.27.0
 
 require (
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/qubeekio/micro v1.1.0
+	github.com/qubeekio/micro v1.2.0
 	github.com/yuin/goldmark v1.8.8
 )
 
@@ -12,7 +13,6 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/davidbyttow/govips/v2 v2.20.0 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
-	github.com/go-sql-driver/mysql v1.11.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

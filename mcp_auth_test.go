@@ -1,90 +1,58 @@
-package transport
+package microdocs
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
-
-	"github.com/qubeekio/micro-docs"
 )
 
-const testBearer = "unit-test-credential-never-used-outside-tests"
 const allScopes = `["docs:read","docs:write","docs:publish","releases:write","releases:publish","versions:manage"]`
 
-func configFor(products, scopes string) string {
-	return fmt.Sprintf(`[{"token":%q,"products":%s,"scopes":%s}]`, testBearer, products, scopes)
-}
-func authenticated(t *testing.T, repo microdocs.Repository, issue IssuePreview, products, scopes string) http.Handler {
+func authenticated(t *testing.T, repo Repository, issue issuePreview, products, scopes string) http.Handler {
 	t.Helper()
-	h, err := AuthenticatedMCP(repo, issue, configFor(products, scopes))
-	if err != nil {
-		t.Fatal(err)
+	p := new(principal)
+	if json.Unmarshal([]byte(products), &p.products) != nil || json.Unmarshal([]byte(scopes), &p.scopes) != nil {
+		t.Fatal("invalid test role")
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Authorization", "Bearer "+testBearer)
-		h.ServeHTTP(w, r)
-	})
-}
-
-func TestCredentialBoundary(t *testing.T) {
-	valid := configFor(`["example"]`, `["docs:read"]`)
-	for i, cfg := range []string{
-		"", "null", "[]", "[{}]", valid + "[]", valid[:len(valid)-1] + "," + valid[1:],
-		strings.Replace(valid, testBearer, "short", 1), strings.Replace(valid, "example", "*", 1),
-		strings.Replace(valid, `"scopes":`, `"scopes":[],"scopes":`, 1),
-		strings.Replace(valid, `"scopes":`, `"scope":[],"scopes":`, 1),
-		configFor(`[]`, allScopes), configFor(`["example"]`, `["docs:write"]`), configFor(`["example"]`, `["docs:read","*"]`),
-	} {
-		if h, err := AuthenticatedMCP(&fixture{}, nil, cfg); err == nil || h != nil {
-			t.Errorf("invalid config %d accepted", i)
-		}
-	}
-	h, err := AuthenticatedMCP(&fixture{}, nil, valid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, hdr := range [][]string{nil, {"Bearer invalid"}, {"Basic " + testBearer}, {"Bearer " + testBearer, "Bearer invalid"}} {
-		r := httptest.NewRequest("POST", "/editor/mcp?token="+testBearer, nil)
-		r.Header["Authorization"] = hdr
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code != 401 || w.Header().Get("WWW-Authenticate") != "Bearer" {
-			t.Errorf("expected bearer challenge, got %d", w.Code)
-		}
-	}
-	w := httptest.NewRecorder()
-	MCP(&fixture{}, true).ServeHTTP(w, httptest.NewRequest("POST", "/", nil))
-	if w.Code != 404 {
-		t.Fatal("unauthenticated editor enabled")
-	}
+	return roleHandler(repo, p, issue)
 }
 
 func TestIndependentPrincipals(t *testing.T) {
-	reader := configFor(`["example"]`, `["docs:read"]`)
-	writer := strings.Replace(configFor(`["private"]`, allScopes), testBearer, testBearer+"2", 1)
-	h, err := AuthenticatedMCP(&fixture{current: published()}, nil, reader[:len(reader)-1]+","+writer[1:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, suffix := range []string{"", "2", ""} {
+	f := &catalogFixture{}
+	f.current = published()
+	type adminKey struct{}
+	h := editorMCP(f, nil, func(ctx context.Context) bool { return ctx.Value(adminKey{}) == true }, []string{"example"}, []string{"private"})
+	for _, admin := range []bool{false, true, false} {
 		cs := connect(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Header.Set("Authorization", "Bearer "+testBearer+suffix)
-			h.ServeHTTP(w, r)
+			h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, admin)))
 		}))
-		got := call(t, cs, "list_products", `{}`)
-		if suffix == "" {
-			if got != `{"products":["example"]}` {
-				t.Fatal(got)
+		tools, err := cs.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range tools.Tools {
+			names = append(names, tool.Name)
+		}
+		for _, name := range []string{"publish_pages", "retire_pages", "publish_release", "create_version"} {
+			if slices.Contains(names, name) != admin {
+				t.Errorf("admin=%v: %s", admin, name)
 			}
-			rejected(t, cs, "page_history", `{"id":"a"}`, "")
-		} else {
+		}
+		if !slices.Contains(names, "create_page") || !slices.Contains(names, "save_release") || slices.Contains(names, "content_preview") {
+			t.Fatal(names)
+		}
+		got := call(t, cs, "list_products", `{}`)
+		if admin {
 			if got != `{"products":["private"]}` {
 				t.Fatal(got)
 			}
 			rejected(t, cs, "read_page", `{"id":"a"}`, "not found")
+		} else if got != `{"products":["example"]}` {
+			t.Fatal(got)
 		}
 	}
 }
@@ -95,9 +63,9 @@ func TestProductBoundaries(t *testing.T) {
 	d.RelatedIDs = []string{"b"}
 	f := &fixture{current: d}
 	issued := false
-	issue := func(context.Context, microdocs.Ref) (PreviewLink, error) {
+	issue := func(context.Context, Ref) (previewLink, error) {
 		issued = true
-		return PreviewLink{URL: "private"}, nil
+		return previewLink{URL: "private"}, nil
 	}
 	cs := connect(t, authenticated(t, f, issue, `["example"]`, allScopes))
 	for name, args := range map[string]string{"list_products": `{}`, "list_pages": `{}`, "page_links": `{"id":"a"}`, "page_history": `{"id":"a"}`, "read_page": `{"id":"a"}`, "search_pages": `{"query":"Intro","locale":"en","product":"example"}`} {

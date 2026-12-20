@@ -1,12 +1,10 @@
-package transport
+package microdocs
 
 import (
 	"context"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/qubeekio/micro-docs"
 )
 
 type productInput struct {
@@ -17,7 +15,7 @@ type generationInput struct {
 	Version string `json:"version" jsonschema:"Documentation generation such as 1.0"`
 }
 type versions struct {
-	Versions []microdocs.Version `json:"versions"`
+	Versions []Version `json:"versions"`
 }
 type releaseInput struct {
 	Component string `json:"component,omitempty"`
@@ -34,23 +32,23 @@ type releaseRange struct {
 }
 type releaseRef struct {
 	Product string `json:"product"`
-	microdocs.Ref
+	Ref
 }
-type releases struct {
-	Releases []microdocs.Release `json:"releases"`
+type releaseResult struct {
+	Releases []Release `json:"releases"`
 }
 
 func (a api) productAllowed(product string) bool {
-	return len(product) <= 100 && productName.MatchString(product) && a.user.allows(product)
+	return validProduct(product) && a.user.allows(product)
 }
 
 func (a api) registerCatalog() {
 	tool(a, docsRead, "list_versions", "List published documentation generations for a product.", true, func(ctx context.Context, in productInput) (versions, error) {
 		if !a.productAllowed(in.Product) {
-			return versions{}, microdocs.ErrNotFound
+			return versions{}, ErrNotFound
 		}
 		list, err := a.catalog.Versions(ctx, in.Product)
-		out := versions{[]microdocs.Version{}}
+		out := versions{[]Version{}}
 		for _, v := range list {
 			if v.Product == in.Product {
 				out.Versions = append(out.Versions, v)
@@ -58,9 +56,9 @@ func (a api) registerCatalog() {
 		}
 		return out, err
 	})
-	tool(a, versionsManage, "create_version", "Freeze the previous published generation and start a new one without publishing drafts.", false, func(ctx context.Context, in generationInput) (microdocs.Version, error) {
+	tool(a, versionsManage, "create_version", "Freeze the previous published generation and start a new one without publishing drafts.", false, func(ctx context.Context, in generationInput) (Version, error) {
 		if !a.productAllowed(in.Product) {
-			return microdocs.Version{}, microdocs.ErrNotFound
+			return Version{}, ErrNotFound
 		}
 		return a.catalog.CreateVersion(ctx, in.Product, in.Version)
 	})
@@ -70,48 +68,48 @@ func (a api) registerCatalog() {
 		{"get_breaking_changes", "Return only breaking changes, optionally for an exact release."},
 		{"get_migration_guide", "Find releases containing migration instructions, optionally for an exact release."},
 	} {
-		tool(a, docsRead, entry.name, entry.description, true, func(ctx context.Context, in releaseInput) (releases, error) {
+		tool(a, docsRead, entry.name, entry.description, true, func(ctx context.Context, in releaseInput) (releaseResult, error) {
 			out, err := a.releaseList(ctx, in)
 			if err != nil {
-				return releases{}, err
+				return releaseResult{}, err
 			}
 			switch entry.name {
 			case "get_breaking_changes":
 				for i, r := range out.Releases {
-					out.Releases[i].Changes = slices.DeleteFunc(slices.Clone(r.Changes), func(c microdocs.Change) bool { return c.Kind != "breaking" })
+					out.Releases[i].Changes = slices.DeleteFunc(slices.Clone(r.Changes), func(c Change) bool { return c.Kind != "breaking" })
 				}
-				out.Releases = slices.DeleteFunc(out.Releases, func(r microdocs.Release) bool { return len(r.Changes) == 0 })
+				out.Releases = slices.DeleteFunc(out.Releases, func(r Release) bool { return len(r.Changes) == 0 })
 			case "get_migration_guide":
-				out.Releases = slices.DeleteFunc(out.Releases, func(r microdocs.Release) bool { return strings.TrimSpace(r.Migration) == "" })
+				out.Releases = slices.DeleteFunc(out.Releases, func(r Release) bool { return strings.TrimSpace(r.Migration) == "" })
 			}
 			return out, nil
 		})
 	}
-	tool(a, docsRead, "get_changes_between", "Return changes after from through to (both in major.minor.patch format).", true, func(ctx context.Context, in releaseRange) (releases, error) {
+	tool(a, docsRead, "get_changes_between", "Return changes after from through to (both in major.minor.patch format).", true, func(ctx context.Context, in releaseRange) (releaseResult, error) {
 		from, to := releaseNumber(in.From), releaseNumber(in.To)
 		if from == nil || to == nil || slices.Compare(from, to) >= 0 {
-			return releases{}, microdocs.ErrInvalid
+			return releaseResult{}, ErrInvalid
 		}
 		out, err := a.releaseList(ctx, releaseInput{Product: in.Product, Locale: in.Locale, Component: in.Component})
 		if err != nil {
-			return releases{}, err
+			return releaseResult{}, err
 		}
-		out.Releases = slices.DeleteFunc(out.Releases, func(r microdocs.Release) bool {
+		out.Releases = slices.DeleteFunc(out.Releases, func(r Release) bool {
 			n := releaseNumber(r.Version)
 			return slices.Compare(n, from) <= 0 || slices.Compare(n, to) > 0
 		})
 		return out, nil
 	})
-	tool(a, releasesWrite, "save_release", "Create draft notes or replace a draft by ID and revision. Use YYYY-MM-DD, version 1.2.3 and generation 1.0.", false, func(ctx context.Context, in microdocs.Release) (microdocs.Release, error) {
+	tool(a, releasesWrite, "save_release", "Create draft notes or replace a draft by ID and revision. Use YYYY-MM-DD, version 1.2.3 and generation 1.0.", false, func(ctx context.Context, in Release) (Release, error) {
 		if !a.productAllowed(in.Product) {
-			return microdocs.Release{}, microdocs.ErrNotFound
+			return Release{}, ErrNotFound
 		}
 		if in.ID != "" {
-			if err := a.checkRelease(ctx, in.Product, microdocs.Ref{ID: in.ID, Revision: in.Revision}); err != nil {
-				return microdocs.Release{}, err
+			if err := a.checkRelease(ctx, in.Product, Ref{ID: in.ID, Revision: in.Revision}); err != nil {
+				return Release{}, err
 			}
 		} else if in.Revision != 0 {
-			return microdocs.Release{}, microdocs.ErrInvalid
+			return Release{}, ErrInvalid
 		}
 		return a.catalog.SaveRelease(ctx, in)
 	})
@@ -123,18 +121,18 @@ func (a api) registerCatalog() {
 	})
 }
 
-func (a api) releaseList(ctx context.Context, in releaseInput) (releases, error) {
+func (a api) releaseList(ctx context.Context, in releaseInput) (releaseResult, error) {
 	if !a.productAllowed(in.Product) {
-		return releases{}, microdocs.ErrNotFound
+		return releaseResult{}, ErrNotFound
 	}
-	if in.Component != "" && (len(in.Component) > 100 || !productName.MatchString(in.Component)) || in.Locale != "en" && in.Locale != "ru" || in.Version != "" && releaseNumber(in.Version) == nil {
-		return releases{}, microdocs.ErrInvalid
+	if in.Component != "" && !validProduct(in.Component) || in.Locale != "en" && in.Locale != "ru" || in.Version != "" && releaseNumber(in.Version) == nil {
+		return releaseResult{}, ErrInvalid
 	}
 	list, err := a.catalog.Releases(ctx, in.Product, in.Locale, a.user.has(releasesWrite) || a.user.has(releasesPublish))
 	if err != nil {
-		return releases{}, err
+		return releaseResult{}, err
 	}
-	out := releases{[]microdocs.Release{}}
+	out := releaseResult{[]Release{}}
 	for _, r := range list {
 		if r.Product == in.Product && r.Locale == in.Locale && (in.Version == "" || r.Version == in.Version) && (in.Component == "" || r.Component == in.Component) {
 			out.Releases = append(out.Releases, r)
@@ -143,12 +141,12 @@ func (a api) releaseList(ctx context.Context, in releaseInput) (releases, error)
 	return out, nil
 }
 
-func (a api) checkRelease(ctx context.Context, product string, ref microdocs.Ref) error {
+func (a api) checkRelease(ctx context.Context, product string, ref Ref) error {
 	if !a.productAllowed(product) {
-		return microdocs.ErrNotFound
+		return ErrNotFound
 	}
 	if strings.TrimSpace(ref.ID) == "" || ref.Revision <= 0 {
-		return microdocs.ErrInvalid
+		return ErrInvalid
 	}
 	list, err := a.catalog.Releases(ctx, product, "", true)
 	if err != nil {
@@ -157,12 +155,12 @@ func (a api) checkRelease(ctx context.Context, product string, ref microdocs.Ref
 	for _, r := range list {
 		if r.Product == product && r.ID == ref.ID {
 			if r.Revision != ref.Revision {
-				return microdocs.ErrConflict
+				return ErrConflict
 			}
 			return nil
 		}
 	}
-	return microdocs.ErrNotFound
+	return ErrNotFound
 }
 
 func releaseNumber(s string) []int {

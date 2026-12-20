@@ -1,49 +1,44 @@
-package app
+package microdocs
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/qubeekio/micro-docs"
+	"github.com/qubeekio/micro/core"
 )
 
 func TestMicroPreview(t *testing.T) {
 	const target = "https://example.test/ru/docs-preview"
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "POST /manage/documents/7/preview":
-			if r.Header.Get("Authorization") != "Bearer internal" || r.Header.Get("If-Match") != "2" {
-				t.Error("invalid issue request")
-				w.WriteHeader(401)
-				return
+	routes := core.Routes{
+		IssuePreview: func(_ context.Context, collection string, id, rev int64) (core.Data, error) {
+			if collection != "documents" || id != 7 || rev != 2 {
+				t.Fatal("wrong preview reference")
 			}
-			io.WriteString(w, `{"url":"https://example.test/ru/docs-preview#preview=sample","expires_at":"2027-01-01T10:00:00Z"}`)
-		case "GET /api/v1/preview/content":
+			return core.Data{"url": target + "#preview=sample", "expires_at": "2027-01-01T10:00:00Z", "token": "private"}, nil
+		},
+		ReadPreview: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer sample" {
 				w.WriteHeader(401)
 				return
 			}
 			io.WriteString(w, `{"collection":"documents","id":7,"revision":2,"data":{"title":"Preview","body":"**Pinned**","private":"hidden"}}`)
-		default:
-			t.Error("unexpected Micro request")
-			w.WriteHeader(404)
-		}
-	}))
-	defer upstream.Close()
-	p := previewClient{manage: upstream.URL, public: upstream.URL, editor: "internal", destination: target}
-	link, err := p.issue(t.Context(), microdocs.Ref{ID: "7", Revision: 2})
+		}),
+	}
+	issue := previewIssuer(routes)
+	link, err := issue(t.Context(), Ref{ID: "7", Revision: 2})
 	if err != nil || link.URL != target+"#preview=sample" {
 		t.Fatal("link issue failed")
 	}
-	if _, err := p.issue(t.Context(), microdocs.Ref{ID: "../7", Revision: 2}); err == nil {
+	if _, err := issue(t.Context(), Ref{ID: "../7", Revision: 2}); err == nil {
 		t.Fatal("invalid ID accepted")
 	}
-	h := testHandler(t, p)
+	h := testHandler(t, routes)
 	for key, want := range map[string]int{"sample": 200, "other": 401} {
-		req := httptest.NewRequest("GET", "/api/v1/preview/content", nil)
+		req := httptest.NewRequest("GET", "/api/v1/docs/preview/content", nil)
 		req.Header.Set("Authorization", "Bearer "+key)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

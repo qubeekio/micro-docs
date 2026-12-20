@@ -1,10 +1,8 @@
-package transport
+package microdocs
 
 import (
 	"context"
 	"strings"
-
-	"github.com/qubeekio/micro-docs"
 )
 
 type newPage struct {
@@ -20,41 +18,41 @@ type newPage struct {
 }
 
 type move struct {
-	microdocs.Ref
+	Ref
 	ParentID string `json:"parentId" jsonschema:"New parent ID or an empty string to move to root"`
 }
 type rollback struct {
-	microdocs.Ref
+	Ref
 	TargetRevision int `json:"targetRevision" jsonschema:"Historical revision to restore as a new draft"`
 }
 type batch struct {
-	Refs []microdocs.Ref `json:"refs" jsonschema:"Non-empty set of distinct page IDs and revisions"`
+	Refs []Ref `json:"refs" jsonschema:"Non-empty set of distinct page IDs and revisions"`
 }
 type removal struct {
 	Product string `json:"product"`
 	batch
 }
 type retirer interface {
-	Retire(context.Context, string, []microdocs.Ref) error
+	Retire(context.Context, string, []Ref) error
 }
 
-func (a api) current(ctx context.Context, ref microdocs.Ref, drafts bool) (microdocs.Document, error) {
+func (a api) current(ctx context.Context, ref Ref, drafts bool) (Document, error) {
 	if ref.Revision <= 0 || strings.TrimSpace(ref.ID) == "" {
-		return microdocs.Document{}, microdocs.ErrInvalid
+		return Document{}, ErrInvalid
 	}
 	d, err := a.get(ctx, ref.ID, "", drafts)
 	if err != nil {
-		return microdocs.Document{}, err
+		return Document{}, err
 	}
 	if d.Revision != ref.Revision {
-		return microdocs.Document{}, microdocs.ErrConflict
+		return Document{}, ErrConflict
 	}
 	return d, nil
 }
 
-func (a api) checkLinks(ctx context.Context, d microdocs.Document) error {
+func (a api) checkLinks(ctx context.Context, d Document) error {
 	if len(d.RelatedIDs) > 100 {
-		return microdocs.ErrInvalid
+		return ErrInvalid
 	}
 	if d.ParentID != "" {
 		parent, err := a.get(ctx, d.ParentID, "", true)
@@ -62,12 +60,12 @@ func (a api) checkLinks(ctx context.Context, d microdocs.Document) error {
 			return err
 		}
 		if parent.ID == d.ID || parent.Product != d.Product || parent.Locale != d.Locale {
-			return microdocs.ErrInvalid
+			return ErrInvalid
 		}
 	}
 	for _, id := range d.RelatedIDs {
 		if id == d.ID {
-			return microdocs.ErrInvalid
+			return ErrInvalid
 		}
 		if _, err := a.get(ctx, id, "", true); err != nil {
 			return err
@@ -76,12 +74,12 @@ func (a api) checkLinks(ctx context.Context, d microdocs.Document) error {
 	return nil
 }
 
-func (a api) save(ctx context.Context, d microdocs.Document) (microdocs.Document, error) {
+func (a api) save(ctx context.Context, d Document) (Document, error) {
 	if !a.user.allows(d.Product) {
-		return microdocs.Document{}, microdocs.ErrNotFound
+		return Document{}, ErrNotFound
 	}
 	if err := a.checkLinks(ctx, d); err != nil {
-		return microdocs.Document{}, err
+		return Document{}, err
 	}
 	d.PublishedAt = ""
 	return a.repo.Save(ctx, d)
@@ -89,12 +87,12 @@ func (a api) save(ctx context.Context, d microdocs.Document) (microdocs.Document
 
 func (a api) checkBatch(ctx context.Context, b batch, retireProduct string) error {
 	if len(b.Refs) == 0 || len(b.Refs) > 100 {
-		return microdocs.ErrInvalid
+		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(b.Refs))
 	for _, ref := range b.Refs {
 		if seen[ref.ID] {
-			return microdocs.ErrInvalid
+			return ErrInvalid
 		}
 		seen[ref.ID] = true
 		d, err := a.current(ctx, ref, retireProduct == "")
@@ -103,7 +101,7 @@ func (a api) checkBatch(ctx context.Context, b batch, retireProduct string) erro
 		}
 		if retireProduct != "" {
 			if d.Product != retireProduct {
-				return microdocs.ErrNotFound
+				return ErrNotFound
 			}
 		} else if err := a.checkLinks(ctx, d); err != nil {
 			return err
@@ -112,27 +110,27 @@ func (a api) checkBatch(ctx context.Context, b batch, retireProduct string) erro
 	return nil
 }
 
-func (a api) registerEditor(issue IssuePreview) {
-	tool(a, docsWrite, "create_page", "Create a new draft without publishing it.", false, func(ctx context.Context, in newPage) (microdocs.Document, error) {
-		return a.save(ctx, microdocs.Document{Product: in.Product, Locale: in.Locale, Slug: in.Slug, Title: in.Title, Markdown: in.Markdown, ParentID: in.ParentID, RelatedIDs: in.RelatedIDs, Release: in.Release, Order: in.Order})
+func (a api) registerEditor(issue issuePreview) {
+	tool(a, docsWrite, "create_page", "Create a new draft without publishing it.", false, func(ctx context.Context, in newPage) (Document, error) {
+		return a.save(ctx, Document{Product: in.Product, Locale: in.Locale, Slug: in.Slug, Title: in.Title, Markdown: in.Markdown, ParentID: in.ParentID, RelatedIDs: in.RelatedIDs, Release: in.Release, Order: in.Order})
 	})
-	tool(a, docsWrite, "update_page", "Replace a draft using its current revision. Omitted links are cleared; omitted release is preserved.", false, func(ctx context.Context, in microdocs.Document) (microdocs.Document, error) {
-		current, err := a.current(ctx, microdocs.Ref{ID: in.ID, Revision: in.Revision}, true)
+	tool(a, docsWrite, "update_page", "Replace a draft using its current revision. Omitted links are cleared; omitted release is preserved.", false, func(ctx context.Context, in Document) (Document, error) {
+		current, err := a.current(ctx, Ref{ID: in.ID, Revision: in.Revision}, true)
 		if err != nil {
-			return microdocs.Document{}, err
+			return Document{}, err
 		}
 		if in.Product != current.Product || in.PublishedAt != "" {
-			return microdocs.Document{}, microdocs.ErrInvalid
+			return Document{}, ErrInvalid
 		}
 		if in.Release == "" {
 			in.Release = current.Release
 		}
 		return a.save(ctx, in)
 	})
-	tool(a, docsWrite, "move_page", "Reparent a draft using its current revision.", false, func(ctx context.Context, in move) (microdocs.Document, error) {
+	tool(a, docsWrite, "move_page", "Reparent a draft using its current revision.", false, func(ctx context.Context, in move) (Document, error) {
 		d, err := a.current(ctx, in.Ref, true)
 		if err != nil {
-			return microdocs.Document{}, err
+			return Document{}, err
 		}
 		d.ParentID = in.ParentID
 		return a.save(ctx, d)
@@ -146,7 +144,7 @@ func (a api) registerEditor(issue IssuePreview) {
 		if err != nil {
 			return pages{}, err
 		}
-		out := make([]microdocs.Document, 0, len(history))
+		out := make([]Document, 0, len(history))
 		known := make(map[string]bool)
 		for _, d := range history {
 			if d.ID == in.ID && d.Product == current.Product {
@@ -155,17 +153,17 @@ func (a api) registerEditor(issue IssuePreview) {
 		}
 		return pages{out}, nil
 	})
-	tool(a, docsWrite, "rollback_page", "Restore a historical revision as a new draft. Supply the current revision for conflict detection.", false, func(ctx context.Context, in rollback) (microdocs.Document, error) {
+	tool(a, docsWrite, "rollback_page", "Restore a historical revision as a new draft. Supply the current revision for conflict detection.", false, func(ctx context.Context, in rollback) (Document, error) {
 		if in.TargetRevision <= 0 {
-			return microdocs.Document{}, microdocs.ErrInvalid
+			return Document{}, ErrInvalid
 		}
 		current, err := a.current(ctx, in.Ref, true)
 		if err != nil {
-			return microdocs.Document{}, err
+			return Document{}, err
 		}
 		history, err := a.repo.History(ctx, in.ID)
 		if err != nil {
-			return microdocs.Document{}, err
+			return Document{}, err
 		}
 		for _, d := range history {
 			if d.ID == in.ID && d.Revision == in.TargetRevision && d.Product == current.Product {
@@ -173,7 +171,7 @@ func (a api) registerEditor(issue IssuePreview) {
 				return a.save(ctx, d)
 			}
 		}
-		return microdocs.Document{}, microdocs.ErrNotFound
+		return Document{}, ErrNotFound
 	})
 	tool(a, docsWrite, "validate_pages", "Check a proposed publication set without publishing.", true, func(ctx context.Context, in batch) (batch, error) {
 		if err := a.checkBatch(ctx, in, ""); err != nil {
@@ -190,7 +188,7 @@ func (a api) registerEditor(issue IssuePreview) {
 	if r, ok := a.repo.(retirer); ok {
 		tool(a, docsPublish, "retire_pages", "Unpublish the specified published revisions without deleting their drafts.", false, func(ctx context.Context, in removal) (batch, error) {
 			if !a.user.allows(in.Product) {
-				return batch{}, microdocs.ErrNotFound
+				return batch{}, ErrNotFound
 			}
 			if err := a.checkBatch(ctx, in.batch, in.Product); err != nil {
 				return batch{}, err
@@ -199,13 +197,13 @@ func (a api) registerEditor(issue IssuePreview) {
 		})
 	}
 	if issue != nil {
-		tool(a, docsWrite, "content_preview", "Create a read-only link to one draft revision for 30 minutes. Only share it with the intended reviewer.", false, func(ctx context.Context, ref microdocs.Ref) (PreviewLink, error) {
+		tool(a, docsWrite, "content_preview", "Create a read-only link to one draft revision for 30 minutes. Only share it with the intended reviewer.", false, func(ctx context.Context, ref Ref) (previewLink, error) {
 			d, err := a.current(ctx, ref, true)
 			if err != nil {
-				return PreviewLink{}, err
+				return previewLink{}, err
 			}
 			if err := a.checkLinks(ctx, d); err != nil {
-				return PreviewLink{}, err
+				return previewLink{}, err
 			}
 			return issue(ctx, ref)
 		})
