@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/qubeekio/micro v1.2.0
+	github.com/qubeekio/micro v1.3.0
 	github.com/yuin/goldmark v1.8.8
 )
 
